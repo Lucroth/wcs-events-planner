@@ -103,6 +103,42 @@ public sealed class ScoringStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task InferRoles_TrustsANewcomerFinalWhoseDancersHaveOnlyOnePastPlacementInTheOtherRole()
+    {
+        // Arrange
+        // Santa Swing 2026: women led in the Newcomer final, each with a single past result as a
+        // follower. That is no reason to distrust the final's columns and flip the prelim tables.
+        await using (var seed = NewContext())
+        {
+            ScoringRound Round(int id, string name, RoundKind kind) => new()
+            {
+                Id = id, ScoringEventId = 439, EventName = "Santa", RoundName = name, DivisionAbbreviation = "NEW",
+                IsJackAndJill = true, Kind = kind, EventDate = new DateOnly(2026, 12, 10),
+            };
+            seed.ScoringRounds.AddRange(Round(1, "Newcomer Jack&Jill final", RoundKind.Final), Round(2, "Newcomer Jack&Jill prelim", RoundKind.Prelim));
+            for (var i = 1; i <= 4; i++)
+            {
+                seed.ScoringEntries.Add(new ScoringEntry { RoundId = 1, Name = $"Lead {i}", Bib = $"{i}", Wscid = 100 + i, Role = Role.Leader, Position = i });
+                seed.ScoringEntries.Add(new ScoringEntry { RoundId = 1, Name = $"Follow {i}", Bib = $"{50 + i}", Role = Role.Follower, Position = i });
+                seed.ScoringEntries.Add(new ScoringEntry { RoundId = 2, Name = $"Lead {i}", Bib = $"{i}", Wscid = 100 + i, TableIndex = 0, Position = i });
+            }
+
+            await seed.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await SeedRoleHistoryAsync((101, Role.Follower), (102, Role.Follower), (103, Role.Follower), (104, Role.Follower));
+
+        // Act
+        await using var db = NewContext();
+        await ScoringStore.InferRolesAsync(db, TestContext.Current.CancellationToken);
+
+        // Assert
+        Assert.All(
+            await db.ScoringEntries.AsNoTracking().Where(e => e.RoundId == 2).ToListAsync(TestContext.Current.CancellationToken),
+            e => Assert.Equal(Role.Leader, e.Role));
+    }
+
+    [Fact]
     public async Task InferRoles_KeepsADancersRoleToItsOwnDivision()
     {
         // She leads in Novice and follows in Intermediate: the Intermediate final must not turn the

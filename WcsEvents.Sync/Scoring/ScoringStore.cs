@@ -192,7 +192,7 @@ public static class ScoringStore
     public static async Task<int> InferRolesAsync(AppDbContext db, CancellationToken ct)
     {
         var roleByDancer = await DominantRolesAsync(db, minCount: 1, ct);
-        var roleByBib = await PublishedRolesByBibAsync(db, roleByDancer, ct);
+        var roleByBib = await PublishedRolesByBibAsync(db, await DominantRolesAsync(db, MinPlacementsForRoleEvidence, ct), ct);
 
         var rows = await db.ScoringEntries
             .Where(e => e.Round.Kind != RoundKind.Final)
@@ -238,7 +238,9 @@ public static class ScoringStore
     /// Only Jack &amp; Jill: Pro-Am "(Am F)" rounds print the amateur follower in the leader column,
     /// and some events list Strictly couples in no particular order (SwingVester 2025/26 put its
     /// Novice followers there, which then labelled the whole Novice follower prelim as leaders). A
-    /// pairing table whose columns mostly disagree with the dancers' registry roles is dropped too.
+    /// pairing table whose columns mostly disagree with the dancers' registry roles is dropped too,
+    /// judged only by dancers with an established role: a newcomer final is full of dancers with one
+    /// past placement, often in the other role (Santa Swing 2026 had women leading in Newcomer).
     /// </para>
     /// </summary>
     private static async Task<Dictionary<(int Event, string? Division, string Bib, string Name), Role>> PublishedRolesByBibAsync(
