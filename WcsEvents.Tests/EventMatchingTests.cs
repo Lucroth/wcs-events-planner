@@ -62,6 +62,12 @@ public class EventMatchingTests
     }
 
     [Fact]
+    public void SameName_IgnoresAWcsTag()
+    {
+        Assert.True(EventMatching.SameName("Scandinavian Open WCS \"SNOW\"", "Scandinavian Open 2026 [SNOW]"));
+    }
+
+    [Fact]
     public void Normalize_StripsOnlyAFourDigitTrailingYear()
     {
         Assert.Equal("budafest", EventMatching.Normalize("BudaFest 2024"));

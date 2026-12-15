@@ -44,14 +44,14 @@ public static partial class EventMatching
         var left = Normalize(a);
         var right = Normalize(b);
 
-        if (left.Length is 0 || right.Length is 0)
-        {
-            return false;
-        }
+        // One source may tag the name with "WCS" where the other leaves it out.
+        return Matches(left, right) || Matches(left.Replace("wcs", ""), right.Replace("wcs", ""));
 
-        return Math.Min(left.Length, right.Length) < MinContainmentLength
-            ? left == right
-            : left == right || left.Contains(right) || right.Contains(left);
+        static bool Matches(string left, string right) =>
+            left.Length is not 0 && right.Length is not 0 &&
+            (Math.Min(left.Length, right.Length) < MinContainmentLength
+                ? left == right
+                : left == right || left.Contains(right) || right.Contains(left));
     }
 
     /// <summary>
