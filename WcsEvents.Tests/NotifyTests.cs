@@ -49,4 +49,28 @@ public sealed class NotifyTests
         Assert.Contains("now <strong>89 PLN</strong> (was 120)", body);
         Assert.Contains("<a href=\"https://www.wizzair.com/en-gb/booking/select-flight/BUD/WAW/2026-11-16/null/1/0/0/null\">book</a>", body);
     }
+
+    [Fact]
+    public void IsAlert_FlightOnlyAtItsLowestRecordedPrice()
+    {
+        // Arrange
+        var flights = new Dictionary<string, JsonElement>
+        {
+            ["x206_WAW"] = JsonDocument.Parse("""
+                { "eventId": "x206", "history": { "Wizz|ORY|WAW|2027-03-01": [
+                    { "on": "2026-10-29", "price": 459 }, { "on": "2026-11-26", "price": 229 },
+                    { "on": "2026-12-08", "price": 349 }, { "on": "2026-12-15", "price": 309 } ] } }
+                """).RootElement,
+        };
+        var lows = NotifyPublisher.Lows(flights, "2026-12-15");
+        NotifyPublisher.Watch Watched(decimal price) => new("x206", "Paris Swing Classic 2027", "flight", "Wizz", "ORY", "WAW", "2027-03-01", null, price, "PLN");
+
+        // Act
+        var above = NotifyPublisher.IsAlert(Watched(349), 309, lows);
+        var atLow = NotifyPublisher.IsAlert(Watched(349), 229, lows);
+
+        // Assert
+        Assert.False(above);
+        Assert.True(atLow);
+    }
 }

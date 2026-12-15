@@ -299,7 +299,7 @@ function flightsBlock(scraped: ScrapedEvent, e: { dateFrom: string; dateTo: stri
       Direct Ryanair and Wizz Air fares per person, cabin bag only${flights ? `, last checked ${checkedAt(lastChecked, flights.fetchedOn)}` : ""}. Flights from ${city.name}${city.airports.length ? "" : " (Warsaw)"} are marked.
     </p>
     <p class="buttons"><a class="button" target="_blank" rel="noopener" href="${google}">Google Flights (all airlines, connections)</a></p>
-    <p class="alert-hint muted small">🔕 next to a flight: click to get an email when it gets cheaper (checked every morning).</p>
+    <p class="alert-hint muted small">🔕 next to a flight: click to get an email when it drops to its lowest price so far (checked every morning).</p>
     ${!flights
       ? html`<p class="muted">Fares not fetched yet: they refresh once a day.</p>`
       : !flights.out.length && !flights.back.length

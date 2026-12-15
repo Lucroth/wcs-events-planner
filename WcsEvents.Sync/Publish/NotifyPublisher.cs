@@ -10,8 +10,9 @@ namespace WcsEvents.Sync.Publish;
 /// Price alerts. A signed-in reader watches connections of a starred event
 /// (<c>users/{uid}/watches/{id}</c>); after the daily fare run, each watch is looked up in the
 /// fresh <c>flights</c> and <c>trains</c> documents, and a reader whose watched connections got
-/// cheaper since the last run gets one email listing them. Each watch then remembers today's price,
-/// so a fare that rises and falls again is reported again.
+/// cheaper since the last run gets one email listing them. A flight only counts once it is back at
+/// or below the lowest price its history recorded before today. Each watch then remembers today's
+/// price, so a fare that rises and falls back to its low is reported again.
 /// </summary>
 public sealed partial class NotifyPublisher(FirestoreDb firestore, FirestoreStore store, TimeProvider time, ILogger<NotifyPublisher> logger)
 {
@@ -26,8 +27,10 @@ public sealed partial class NotifyPublisher(FirestoreDb firestore, FirestoreStor
             return;
         }
 
-        var fares = Fares(await store.ReadAllAsync("flights", ct), await store.ReadAllAsync("trains", ct));
+        var flights = await store.ReadAllAsync("flights", ct);
+        var fares = Fares(flights, await store.ReadAllAsync("trains", ct));
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var lows = Lows(flights, today);
         Dictionary<string, List<(DocumentReference Ref, Drop Drop)>> drops = [];
         List<(DocumentReference Ref, decimal Now)> unchanged = [];
 
@@ -39,7 +42,7 @@ public sealed partial class NotifyPublisher(FirestoreDb firestore, FirestoreStor
                 continue;
             }
 
-            if (now < w.Price - 0.5m)
+            if (IsAlert(w, now, lows))
             {
                 var uid = doc.Reference.Parent.Parent!.Id;
                 (drops.TryGetValue(uid, out var list) ? list : drops[uid] = []).Add((doc.Reference, new Drop(w, now)));
@@ -120,6 +123,53 @@ public sealed partial class NotifyPublisher(FirestoreDb firestore, FirestoreStor
     }
 
     internal sealed record Drop(Watch Watch, decimal Now);
+
+    /// <summary>
+    /// A train alerts on any drop since the last run. A flight also has to reach its lowest
+    /// recorded price; one with no history before today never alerts.
+    /// </summary>
+    internal static bool IsAlert(Watch w, decimal now, IReadOnlyDictionary<string, decimal> lows) =>
+        now < w.Price - 0.5m && (w.Kind == "train" || (lows.TryGetValue(w.Key, out var low) && now <= low));
+
+    /// <summary>The lowest price each flight leg's history recorded before <paramref name="today"/>.</summary>
+    internal static Dictionary<string, decimal> Lows(IReadOnlyDictionary<string, JsonElement> flights, string today)
+    {
+        Dictionary<string, decimal> lows = [];
+        foreach (var doc in flights.Values)
+        {
+            if (!doc.TryGetProperty("history", out var history) || history.ValueKind is not JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var eventId = doc.GetProperty("eventId").GetString()!;
+            foreach (var leg in history.EnumerateObject())
+            {
+                if (leg.Name.Split('|') is not [var airline, var from, var to, var date] || leg.Value.ValueKind is not JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                var earlier = leg.Value.EnumerateArray()
+                    .Where(p => string.CompareOrdinal(p.GetProperty("on").GetString(), today) < 0)
+                    .Select(p => p.GetProperty("price").GetDecimal())
+                    .ToList();
+                if (earlier.Count is 0)
+                {
+                    continue;
+                }
+
+                var key = LegKey(eventId, "flight", airline, from, to, date, null);
+                var low = earlier.Min();
+                if (!lows.TryGetValue(key, out var known) || low < known)
+                {
+                    lows[key] = low;
+                }
+            }
+        }
+
+        return lows;
+    }
 
     /// <summary>
     /// The same key the event page builds for a leg: a flight by airline, airports and day, a train
@@ -211,7 +261,7 @@ public sealed partial class NotifyPublisher(FirestoreDb firestore, FirestoreStor
             $"<li><a href=\"{Site}#/event/{WebUtility.UrlEncode(d.Watch.EventId)}\">{WebUtility.HtmlEncode(d.Watch.EventName)}</a>: " +
             $"{WebUtility.HtmlEncode(Describe(d.Watch))} now <strong>{d.Now:0.##} {d.Watch.Currency}</strong> (was {d.Watch.Price:0.##})" +
             (d.Watch.BookingUrl is { } url ? $" · <a href=\"{WebUtility.HtmlEncode(url)}\">book</a>" : "") + "</li>"));
-        return $"<p>Prices dropped on connections you watch:</p><ul>{rows}</ul>" +
+        return $"<p>Connections you watch are at their lowest price so far:</p><ul>{rows}</ul>" +
                $"<p style=\"color:#888\">Fares change fast; check before buying. Manage alerts on the event page in <a href=\"{Site}\">WCS Trips</a>.</p>";
     }
 
